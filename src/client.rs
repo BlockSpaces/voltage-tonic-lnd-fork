@@ -566,65 +566,77 @@ async fn do_connect(
     );
 
     let uri = Uri::from_str(address.as_str())?;
+    
+    // Extract the domain from the address for the origin header
+    // This fixes the gRPC compression flag issue when connecting to LND nodes
+    let origin_uri = if let Some(host) = uri.host() {
+        // Use the domain part only (without port) for the origin
+        let origin_str = format!("https://{}", host);
+        println!("DEBUG: Setting origin to: {}", origin_str);
+        origin_str.parse::<Uri>().unwrap_or(uri.clone())
+    } else {
+        println!("DEBUG: No host found, using full URI as origin");
+        uri.clone()
+    };
 
     let client = Client {
         #[cfg(feature = "lightningrpc")]
         lightning: lnrpc::lightning_client::LightningClient::with_origin(
             channel.clone(),
-            uri.clone(),
+            origin_uri.clone(),
         ),
         #[cfg(feature = "walletrpc")]
         wallet: walletrpc::wallet_kit_client::WalletKitClient::with_origin(
             channel.clone(),
-            uri.clone(),
+            origin_uri.clone(),
         ),
         #[cfg(feature = "peersrpc")]
-        peers: peersrpc::peers_client::PeersClient::with_origin(channel.clone(), uri.clone()),
+        peers: peersrpc::peers_client::PeersClient::with_origin(channel.clone(), origin_uri.clone()),
         #[cfg(feature = "signrpc")]
-        signer: signrpc::signer_client::SignerClient::with_origin(channel.clone(), uri.clone()),
+        signer: signrpc::signer_client::SignerClient::with_origin(channel.clone(), origin_uri.clone()),
         #[cfg(feature = "versionrpc")]
         version: verrpc::versioner_client::VersionerClient::with_origin(
             channel.clone(),
-            uri.clone(),
+            origin_uri.clone(),
         ),
         #[cfg(feature = "routerrpc")]
-        router: routerrpc::router_client::RouterClient::with_origin(channel.clone(), uri.clone()),
+        router: routerrpc::router_client::RouterClient::with_origin(channel.clone(), origin_uri.clone()),
         #[cfg(feature = "invoicesrpc")]
         invoices: invoicesrpc::invoices_client::InvoicesClient::with_origin(
             channel.clone(),
-            uri.clone(),
+            origin_uri.clone(),
         ),
         #[cfg(feature = "staterpc")]
-        state: lnrpc::state_client::StateClient::with_origin(channel.clone(), uri.clone()),
+        state: lnrpc::state_client::StateClient::with_origin(channel.clone(), origin_uri.clone()),
         #[cfg(feature = "taprpc")]
         taproot_assets: taprpc::taproot_assets_client::TaprootAssetsClient::with_origin(
             channel.clone(),
-            uri.clone(),
+            origin_uri.clone(),
         ),
         #[cfg(feature = "assetwalletrpc")]
         asset_wallet: assetwalletrpc::asset_wallet_client::AssetWalletClient::with_origin(
             channel.clone(),
-            uri.clone(),
+            origin_uri.clone(),
         ),
         #[cfg(feature = "mintrpc")]
-        mint: mintrpc::mint_client::MintClient::with_origin(channel.clone(), uri.clone()),
+        mint: mintrpc::mint_client::MintClient::with_origin(channel.clone(), origin_uri.clone()),
         #[cfg(feature = "priceoraclerpc")]
         price_oracle: priceoraclerpc::price_oracle_client::PriceOracleClient::with_origin(
             channel.clone(),
-            uri.clone(),
+            origin_uri.clone(),
         ),
         #[cfg(feature = "rfqrpc")]
-        rfq: rfqrpc::rfq_client::RfqClient::with_origin(channel.clone(), uri.clone()),
+        rfq: rfqrpc::rfq_client::RfqClient::with_origin(channel.clone(), origin_uri.clone()),
         #[cfg(feature = "tapchannelrpc")]
         tap_channel:
             tapchannelrpc::taproot_asset_channels_client::TaprootAssetChannelsClient::with_origin(
                 channel.clone(),
-                uri.clone(),
+                origin_uri.clone(),
             ),
         #[cfg(feature = "tapdevrpc")]
-        tap_dev: tapdevrpc::tap_dev_client::TapDevClient::with_origin(channel.clone(), uri.clone()),
+        tap_dev: tapdevrpc::tap_dev_client::TapDevClient::with_origin(channel.clone(), origin_uri.clone()),
         #[cfg(feature = "universerpc")]
-        universal: universerpc::universe_client::UniverseClient::with_origin(channel, uri),
+        universal: universerpc::universe_client::UniverseClient::with_origin(channel, origin_uri),
     };
 
     Ok(client)
