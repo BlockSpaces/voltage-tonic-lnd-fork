@@ -43,6 +43,10 @@ pub type InvoicesClient = invoicesrpc::invoices_client::InvoicesClient<Service>;
 #[cfg(feature = "staterpc")]
 pub type StateClient = lnrpc::state_client::StateClient<Service>;
 
+/// Convenience type alias for wallet unlocker client.
+#[cfg(feature = "walletunlockerrpc")]
+pub type WalletUnlockerClient = lnrpc::wallet_unlocker_client::WalletUnlockerClient<Service>;
+
 /// Convenience type alias for taproot assets client.
 #[cfg(feature = "taprpc")]
 pub type TaprootAssetsClient = taprpc::taproot_assets_client::TaprootAssetsClient<Service>;
@@ -254,6 +258,8 @@ pub struct Client {
     tap_dev: TapDevClient,
     #[cfg(feature = "universerpc")]
     universal: UniversalClient,
+    #[cfg(feature = "walletunlockerrpc")]
+    wallet_unlocker: WalletUnlockerClient,
 }
 
 impl Client {
@@ -453,6 +459,18 @@ impl Client {
     pub fn universal_read_only(self) -> UniversalClient {
         self.universal
     }
+
+    /// Returns the wallet unlocker client.
+    #[cfg(feature = "walletunlockerrpc")]
+    pub fn wallet_unlocker(&mut self) -> &mut WalletUnlockerClient {
+        &mut self.wallet_unlocker
+    }
+
+    /// Returns a read-only wallet unlocker client.
+    #[cfg(feature = "walletunlockerrpc")]
+    pub fn wallet_unlocker_read_only(self) -> WalletUnlockerClient {
+        self.wallet_unlocker
+    }
 }
 
 /// Supplies requests with macaroon
@@ -636,7 +654,15 @@ async fn do_connect(
         #[cfg(feature = "tapdevrpc")]
         tap_dev: tapdevrpc::tap_dev_client::TapDevClient::with_origin(channel.clone(), origin_uri.clone()),
         #[cfg(feature = "universerpc")]
-        universal: universerpc::universe_client::UniverseClient::with_origin(channel, origin_uri),
+        universal: universerpc::universe_client::UniverseClient::with_origin(
+            channel.clone(),
+            origin_uri.clone(),
+        ),
+        #[cfg(feature = "walletunlockerrpc")]
+        wallet_unlocker: lnrpc::wallet_unlocker_client::WalletUnlockerClient::with_origin(
+            channel.clone(),
+            origin_uri.clone(),
+        ),
     };
 
     Ok(client)

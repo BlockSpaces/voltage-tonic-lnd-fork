@@ -19,6 +19,7 @@ fn main() -> std::io::Result<()> {
         "stateservice.proto",
         "verrpc/verrpc.proto",
         "walletrpc/walletkit.proto",
+        "walletunlocker.proto",
     ];
 
     let lnd_proto_paths: Vec<_> = protos.iter().map(|proto| lnd_dir.join(proto)).collect();
@@ -45,9 +46,27 @@ fn main() -> std::io::Result<()> {
 
     let tap_proto_paths: Vec<_> = protos.iter().map(|proto| tap_dir.join(proto)).collect();
 
-    tonic_prost_build::configure().build_client(true).build_server(false).compile_protos(
-        &lnd_proto_paths.into_iter().chain(tap_proto_paths).collect::<Vec<_>>(),
-        &[lnd_dir, tap_dir],
-    )?;
+    tonic_prost_build::configure()
+        .build_client(true)
+        .build_server(false)
+        // WalletUnlocker fields
+        .type_attribute("GenSeedResponse", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("UnlockWalletRequest", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("UnlockWalletResponse", "#[derive(serde::Deserialize, serde::Serialize)]")
+        // Watch-only types
+        .type_attribute("InitWalletRequest", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("WatchOnly", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("WatchOnlyAccount", "#[derive(serde::Deserialize, serde::Serialize)]")
+        // Channel backup types
+        .type_attribute("ChanBackupSnapshot", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("MultiChanBackup", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("ChannelBackups", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("ChannelBackup", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("ChannelPoint", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("funding_txid", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .compile_protos(
+            &lnd_proto_paths.into_iter().chain(tap_proto_paths).collect::<Vec<_>>(),
+            &[lnd_dir, tap_dir],
+        )?;
     Ok(())
 }
