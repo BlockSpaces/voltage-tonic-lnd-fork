@@ -1320,14 +1320,19 @@ version = "0.3.0"
 dependencies = [
  "hex",
  "http",
+ "hyper-util",
  "prost",
+ "rustls",
+ "rustls-pki-types",
  "serde",
  "thiserror",
  "tokio",
+ "tokio-rustls",
  "tokio-stream",
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
+ "tower",
  "zeroize",
 ]
 

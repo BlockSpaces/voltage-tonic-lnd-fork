@@ -55,8 +55,15 @@ tonic-prost = "0.14.0"
 thiserror = "2.0.12"
 tokio = { version = "1.32.0", features = ["fs"] }
 tokio-stream = { version = "0.1", features = ["net"], optional = true}
-tonic = { version = "0.14.0", features = ["transport"] }
+tonic = { version = "0.14.0", features = ["transport", "tls-native-roots"] }
 zeroize = "1.8.1"
+# For custom TLS verification to handle LND's self-signed CA certificates
+# See: https://github.com/lightningnetwork/lnd/issues/5450
+rustls = "0.23"
+rustls-pki-types = "1.0"
+tokio-rustls = "0.26"
+hyper-util = { version = "0.1", features = ["client-legacy", "http2", "tokio"] }
+tower = "0.5"
 
 [build-dependencies]
 tonic-prost-build = "0.14.0"
