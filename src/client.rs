@@ -1,10 +1,10 @@
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::str::FromStr;
 use std::sync::Arc;
-use std::time::Duration;
-use std::future::Future;
-use std::pin::Pin;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use hyper_util::rt::TokioIo;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -85,12 +85,15 @@ impl LndTlsConnector {
     fn new() -> Self {
         // Install default crypto provider (required for rustls 0.23+)
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        
-        let rustls_config = rustls::ClientConfig::builder()
+
+        let mut rustls_config = rustls::ClientConfig::builder()
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(LndCertVerifier))
             .with_no_client_auth();
-        
+
+        // Set ALPN protocols for HTTP/2 (required for gRPC)
+        rustls_config.alpn_protocols = vec![b"h2".to_vec()];
+
         Self {
             tls_connector: TlsConnector::from(Arc::new(rustls_config)),
         }
@@ -100,7 +103,8 @@ impl LndTlsConnector {
 impl TowerService<Uri> for LndTlsConnector {
     type Response = TokioIo<tokio_rustls::client::TlsStream<TcpStream>>;
     type Error = Box<dyn std::error::Error + Send + Sync>;
-    type Future = Pin<Box<dyn Future<Output = std::result::Result<Self::Response, Self::Error>> + Send>>;
+    type Future =
+        Pin<Box<dyn Future<Output = std::result::Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<std::result::Result<(), Self::Error>> {
         Poll::Ready(Ok(()))
@@ -108,19 +112,19 @@ impl TowerService<Uri> for LndTlsConnector {
 
     fn call(&mut self, uri: Uri) -> Self::Future {
         let connector = self.tls_connector.clone();
-        
+
         Box::pin(async move {
             let host = uri.host().ok_or("missing host")?;
             let port = uri.port_u16().unwrap_or(10009);
             let addr = format!("{}:{}", host, port);
-            
+
             // Connect TCP
             let tcp = TcpStream::connect(&addr).await?;
-            
+
             // Wrap with TLS using our custom verifier (accepts self-signed certs)
             let server_name = ServerName::try_from(host.to_string())?;
             let tls = connector.connect(server_name, tcp).await?;
-            
+
             Ok(TokioIo::new(tls))
         })
     }
@@ -685,17 +689,21 @@ async fn do_connect(
     // Use custom TLS connector that handles LND's self-signed CA certificates
     // This bypasses tonic's TLS checks entirely
     let connector = LndTlsConnector::new();
-    
+
     // Use http:// scheme to bypass tonic's TLS requirement check
     // Our custom connector handles TLS at the connection level
     let http_address = address.replace("https://", "http://");
-    
+
     let mut endpoint = Endpoint::from_shared(http_address)?;
     if let Some(timeout) = timeout {
         endpoint = endpoint.timeout(timeout);
     }
-    // Enable HTTP/2 for gRPC
-    endpoint = endpoint.http2_keep_alive_interval(Duration::from_secs(30));
+    // Enable HTTP/2 for gRPC with proper window sizes to avoid FRAME_SIZE_ERROR
+    endpoint = endpoint
+        .http2_keep_alive_interval(Duration::from_secs(30))
+        .http2_adaptive_window(true) // Automatically adjust window sizes
+        .initial_connection_window_size(1024 * 1024 * 4) // 4MB initial connection window
+        .initial_stream_window_size(1024 * 1024 * 2); // 2MB initial stream window
 
     // Connect using our custom TLS connector that accepts self-signed certs
     let channel = endpoint.connect_with_connector(connector).await?;
@@ -707,7 +715,7 @@ async fn do_connect(
     );
 
     let uri = Uri::from_str(address.as_str())?;
-    
+
     // Extract the domain from the address for the origin header
     // This fixes the gRPC compression flag issue when connecting to LND nodes
     let origin_uri = if let Some(host) = uri.host() {
@@ -732,16 +740,25 @@ async fn do_connect(
             origin_uri.clone(),
         ),
         #[cfg(feature = "peersrpc")]
-        peers: peersrpc::peers_client::PeersClient::with_origin(channel.clone(), origin_uri.clone()),
+        peers: peersrpc::peers_client::PeersClient::with_origin(
+            channel.clone(),
+            origin_uri.clone(),
+        ),
         #[cfg(feature = "signrpc")]
-        signer: signrpc::signer_client::SignerClient::with_origin(channel.clone(), origin_uri.clone()),
+        signer: signrpc::signer_client::SignerClient::with_origin(
+            channel.clone(),
+            origin_uri.clone(),
+        ),
         #[cfg(feature = "versionrpc")]
         version: verrpc::versioner_client::VersionerClient::with_origin(
             channel.clone(),
             origin_uri.clone(),
         ),
         #[cfg(feature = "routerrpc")]
-        router: routerrpc::router_client::RouterClient::with_origin(channel.clone(), origin_uri.clone()),
+        router: routerrpc::router_client::RouterClient::with_origin(
+            channel.clone(),
+            origin_uri.clone(),
+        ),
         #[cfg(feature = "invoicesrpc")]
         invoices: invoicesrpc::invoices_client::InvoicesClient::with_origin(
             channel.clone(),
@@ -775,7 +792,10 @@ async fn do_connect(
                 origin_uri.clone(),
             ),
         #[cfg(feature = "tapdevrpc")]
-        tap_dev: tapdevrpc::tap_dev_client::TapDevClient::with_origin(channel.clone(), origin_uri.clone()),
+        tap_dev: tapdevrpc::tap_dev_client::TapDevClient::with_origin(
+            channel.clone(),
+            origin_uri.clone(),
+        ),
         #[cfg(feature = "universerpc")]
         universal: universerpc::universe_client::UniverseClient::with_origin(
             channel.clone(),
