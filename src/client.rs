@@ -13,7 +13,7 @@ use rustls::{DigitallySignedStruct, Error as RustlsError, SignatureScheme};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tonic::service::interceptor::InterceptedService;
-use tonic::transport::{Certificate, Endpoint, Uri};
+use tonic::transport::{Certificate, ClientTlsConfig, Endpoint, Uri};
 use tower::Service as TowerService;
 use zeroize::Zeroizing;
 
@@ -476,8 +476,6 @@ pub struct Client {
     tap_dev: TapDevClient,
     #[cfg(feature = "universerpc")]
     universal: UniversalClient,
-    #[cfg(feature = "walletunlockerrpc")]
-    wallet_unlocker: WalletUnlockerClient,
 }
 
 impl Client {
@@ -713,18 +711,6 @@ impl Client {
     pub fn universal_read_only(self) -> UniversalClient {
         self.universal
     }
-
-    /// Returns the wallet unlocker client.
-    #[cfg(feature = "walletunlockerrpc")]
-    pub fn wallet_unlocker(&mut self) -> &mut WalletUnlockerClient {
-        &mut self.wallet_unlocker
-    }
-
-    /// Returns a read-only wallet unlocker client.
-    #[cfg(feature = "walletunlockerrpc")]
-    pub fn wallet_unlocker_read_only(self) -> WalletUnlockerClient {
-        self.wallet_unlocker
-    }
 }
 
 /// Supplies requests with macaroon
@@ -829,9 +815,8 @@ async fn do_connect(
     let mut endpoint = Endpoint::from_shared(address.clone())?;
 
     if danger_accept_invalid_certs {
-        // BlockSpaces Patch B: opt-in TLS cert bypass for Voltage / LND self-signed cert quirks
-        let connector = LndTlsConnector::new();
-        // Use http scheme so the custom connector handles TLS
+        // BlockSpaces Patch B: opt-in TLS cert bypass for Voltage / LND self-signed cert quirks.
+        // Use http scheme so the custom connector handles TLS below.
         let http_address = address.replace("https://", "http://");
         endpoint = Endpoint::from_shared(http_address)?;
     } else {
@@ -971,11 +956,6 @@ async fn do_connect(
         ),
         #[cfg(feature = "universerpc")]
         universal: universerpc::universe_client::UniverseClient::with_origin(
-            channel.clone(),
-            origin_uri.clone(),
-        ),
-        #[cfg(feature = "walletunlockerrpc")]
-        wallet_unlocker: lnrpc::wallet_unlocker_client::WalletUnlockerClient::with_origin(
             channel.clone(),
             origin_uri.clone(),
         ),
