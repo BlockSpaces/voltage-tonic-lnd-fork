@@ -2,7 +2,7 @@
 ///
 /// This is the go-to module you will need to look in to find documentation on various message
 /// types. However it may be better to start from methods on the [`LightningClient`](lnrpc::lightning_client::LightningClient) type.
-#[cfg(feature = "lightningrpc")]
+#[cfg(any(feature = "lightningrpc", feature = "walletunlockerrpc"))]
 pub mod lnrpc {
     tonic::include_proto!("lnrpc");
 }
@@ -35,6 +35,11 @@ pub mod verrpc {
 #[cfg(feature = "invoicesrpc")]
 pub mod invoicesrpc {
     tonic::include_proto!("invoicesrpc");
+}
+
+#[cfg(feature = "chainrpc")]
+pub mod chainrpc {
+    tonic::include_proto!("chainrpc");
 }
 
 #[cfg(feature = "taprpc")]

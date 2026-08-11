@@ -1,6 +1,6 @@
 [package]
 name = "voltage-tonic-lnd"
-version = "0.3.0"
+version = "0.5.0-blockspaces.1"
 edition = "2021"
 rust-version = "1.75.0"
 description = "An async library implementing LND RPC via tonic and prost. Forked from https://github.com/Kixunil/tonic_lnd"
@@ -28,7 +28,9 @@ versionrpc = []
 routerrpc = ["lightningrpc"]
 invoicesrpc = ["lightningrpc"]
 staterpc = ["lightningrpc"]
-lightning = ["lightningrpc", "walletrpc", "peersrpc", "versionrpc", "routerrpc", "invoicesrpc", "staterpc", "walletunlockerrpc"]
+chainrpc = []
+walletunlockerrpc = []
+lightning = ["lightningrpc", "walletrpc", "peersrpc", "versionrpc", "routerrpc", "invoicesrpc", "staterpc", "chainrpc", "walletunlockerrpc"]
 taprpc = []
 assetwalletrpc = ["taprpc"]
 mintrpc = ["taprpc"]
@@ -48,16 +50,17 @@ default = ["lightning", "ring", "tls"]
 
 [dependencies]
 hex = "0.4.3"
-http = "1.3.1"
-prost = "0.14.0"
-serde = { version = "1.0", features = ["derive"] }
-tonic-prost = "0.14.0"
-thiserror = "2.0.12"
-tokio = { version = "1.32.0", features = ["fs"] }
+http = "1.4.2"
+prost = "0.14.4"
+tonic-prost = "0.14.6"
+thiserror = "2.0.18"
+tokio = { version = "1.50.0", features = ["fs"] }
 tokio-stream = { version = "0.1", features = ["net"], optional = true}
-tonic = { version = "0.14.0", features = ["transport", "tls-native-roots"] }
-zeroize = "1.8.1"
-# For custom TLS verification to handle LND's self-signed CA certificates
+tonic = { version = "0.14.6", features = ["transport"] }
+zeroize = "1.9.0"
+serde = { version = "1.0", features = ["derive"] }
+
+# For opt-in TLS cert bypass (BlockSpaces Patch B) - needed for LND self-signed certs / Voltage quirks
 # See: https://github.com/lightningnetwork/lnd/issues/5450
 rustls = "0.23"
 rustls-pki-types = "1.0"
@@ -66,10 +69,10 @@ hyper-util = { version = "0.1", features = ["client-legacy", "http2", "tokio"] }
 tower = "0.5"
 
 [build-dependencies]
-tonic-prost-build = "0.14.0"
+tonic-prost-build = "0.14.6"
 
 [dev-dependencies]
-tokio = { version = "1.32.0", features = ["rt-multi-thread"] }
+tokio = { version = "1.50.0", features = ["rt-multi-thread"] }
 
 [[example]]
 name = "get_info"

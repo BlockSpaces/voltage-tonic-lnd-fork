@@ -164,10 +164,16 @@ pub type InvoicesClient = invoicesrpc::invoices_client::InvoicesClient<Service>;
 #[cfg(feature = "staterpc")]
 pub type StateClient = lnrpc::state_client::StateClient<Service>;
 
-/// Convenience type alias for wallet unlocker client.
 #[cfg(feature = "walletunlockerrpc")]
 pub type WalletUnlockerClient = lnrpc::wallet_unlocker_client::WalletUnlockerClient<Service>;
 
+/// Convenience type alias for chain notifier client.
+#[cfg(feature = "chainrpc")]
+pub type ChainNotifierClient = chainrpc::chain_notifier_client::ChainNotifierClient<Service>;
+
+/// Convenience type alias for chain kit client.
+#[cfg(feature = "chainrpc")]
+pub type ChainKitClient = chainrpc::chain_kit_client::ChainKitClient<Service>;
 /// Convenience type alias for taproot assets client.
 #[cfg(feature = "taprpc")]
 pub type TaprootAssetsClient = taprpc::taproot_assets_client::TaprootAssetsClient<Service>;
@@ -234,6 +240,12 @@ pub struct ClientBuilder {
     cert_path: Option<PathBuf>,
     cert_contents: Option<String>,
     timeout: Option<Duration>,
+    connect_timeout: Option<Duration>,
+    tcp_keepalive: Option<Duration>,
+    http2_keep_alive_interval: Option<Duration>,
+    http2_keep_alive_timeout: Option<Duration>,
+    http2_keep_alive_while_idle: Option<bool>,
+    danger_accept_invalid_certs: bool,
 }
 
 impl Default for ClientBuilder {
@@ -252,6 +264,12 @@ impl ClientBuilder {
             cert_path: None,
             cert_contents: None,
             timeout: None,
+            connect_timeout: None,
+            tcp_keepalive: None,
+            http2_keep_alive_interval: None,
+            http2_keep_alive_timeout: None,
+            http2_keep_alive_while_idle: None,
+            danger_accept_invalid_certs: false,
         }
     }
 
@@ -319,6 +337,67 @@ impl ClientBuilder {
         self
     }
 
+    /// Sets the timeout for establishing a new connection (TCP + TLS handshake).
+    /// Without this, a connection attempt to an unreachable node hangs for the
+    /// OS TCP timeout (~2 min on Linux). This also applies to lazy reconnections
+    /// when the underlying HTTP/2 connection dies.
+    ///
+    /// # Arguments
+    /// * `timeout` - The connect timeout duration.
+    pub fn connect_timeout(mut self, timeout: Duration) -> Self {
+        self.connect_timeout = Some(timeout);
+        self
+    }
+
+    /// Sets the TCP keepalive interval. The OS will send keepalive probes on
+    /// idle connections to detect dead peers. Recommended for long-lived
+    /// streaming connections.
+    ///
+    /// # Arguments
+    /// * `interval` - How often to send TCP keepalive probes.
+    pub fn tcp_keepalive(mut self, interval: Duration) -> Self {
+        self.tcp_keepalive = Some(interval);
+        self
+    }
+
+    /// Sets the interval for HTTP/2 PING frames. These detect application-level
+    /// stalls even when the TCP connection is alive (e.g. a proxy silently
+    /// dropping packets).
+    ///
+    /// # Arguments
+    /// * `interval` - How often to send HTTP/2 PING frames.
+    pub fn http2_keep_alive_interval(mut self, interval: Duration) -> Self {
+        self.http2_keep_alive_interval = Some(interval);
+        self
+    }
+
+    /// Sets how long to wait for an HTTP/2 PING response before considering
+    /// the connection dead.
+    ///
+    /// # Arguments
+    /// * `timeout` - The timeout duration for PING responses.
+    pub fn http2_keep_alive_timeout(mut self, timeout: Duration) -> Self {
+        self.http2_keep_alive_timeout = Some(timeout);
+        self
+    }
+
+    /// If `true`, HTTP/2 PING frames are sent even when there are no active
+    /// streams. Essential for detecting dead idle connections on long-lived
+    /// streaming clients.
+    pub fn http2_keep_alive_while_idle(mut self, enabled: bool) -> Self {
+        self.http2_keep_alive_while_idle = Some(enabled);
+        self
+    }
+
+    /// Opt-in: accept any server certificate without validation.
+    ///
+    /// WARNING: Only for development / Voltage node quirks (self-signed cert / hostname mismatch).
+    /// Do not use in production. Default is secure verification.
+    pub fn danger_accept_invalid_certs(mut self, accept: bool) -> Self {
+        self.danger_accept_invalid_certs = accept;
+        self
+    }
+
     /// Finalizes the builder and attempts to connect to the LND node, returning a [`Client`].
     ///
     /// # Errors
@@ -339,7 +418,19 @@ impl ClientBuilder {
             self.cert_contents.map(|contents| contents.as_bytes().to_vec())
         };
 
-        do_connect(address, cert.map(Certificate::from_pem), macaroon, self.timeout).await
+        do_connect(
+            address,
+            cert.map(Certificate::from_pem),
+            macaroon,
+            self.timeout,
+            self.connect_timeout,
+            self.tcp_keepalive,
+            self.http2_keep_alive_interval,
+            self.http2_keep_alive_timeout,
+            self.http2_keep_alive_while_idle,
+            self.danger_accept_invalid_certs,
+        )
+        .await
     }
 }
 /// The client returned by `connect` function
@@ -363,6 +454,12 @@ pub struct Client {
     invoices: InvoicesClient,
     #[cfg(feature = "staterpc")]
     state: StateClient,
+    #[cfg(feature = "walletunlockerrpc")]
+    wallet_unlocker: WalletUnlockerClient,
+    #[cfg(feature = "chainrpc")]
+    chain_notifier: ChainNotifierClient,
+    #[cfg(feature = "chainrpc")]
+    chain_kit: ChainKitClient,
     #[cfg(feature = "taprpc")]
     taproot_assets: TaprootAssetsClient,
     #[cfg(feature = "assetwalletrpc")]
@@ -411,6 +508,18 @@ impl Client {
     #[cfg(feature = "walletrpc")]
     pub fn wallet_read_only(self) -> WalletKitClient {
         self.wallet
+    }
+
+    /// Returns the wallet unlocker client (InitWallet, UnlockWallet, WatchOnly for AP-458).
+    #[cfg(feature = "walletunlockerrpc")]
+    pub fn wallet_unlocker(&mut self) -> &mut WalletUnlockerClient {
+        &mut self.wallet_unlocker
+    }
+
+    /// Returns a read-only wallet unlocker client.
+    #[cfg(feature = "walletunlockerrpc")]
+    pub fn wallet_unlocker_read_only(self) -> WalletUnlockerClient {
+        self.wallet_unlocker
     }
 
     /// Returns the signer client.
@@ -483,6 +592,30 @@ impl Client {
     #[cfg(feature = "staterpc")]
     pub fn state_read_only(self) -> StateClient {
         self.state
+    }
+
+    /// Returns the chain notifier client.
+    #[cfg(feature = "chainrpc")]
+    pub fn chain_notifier(&mut self) -> &mut ChainNotifierClient {
+        &mut self.chain_notifier
+    }
+
+    /// Returns a read-only chain notifier client.
+    #[cfg(feature = "chainrpc")]
+    pub fn chain_notifier_read_only(self) -> ChainNotifierClient {
+        self.chain_notifier
+    }
+
+    /// Returns the chain kit client.
+    #[cfg(feature = "chainrpc")]
+    pub fn chain_kit(&mut self) -> &mut ChainKitClient {
+        &mut self.chain_kit
+    }
+
+    /// Returns a read-only chain kit client.
+    #[cfg(feature = "chainrpc")]
+    pub fn chain_kit_read_only(self) -> ChainKitClient {
+        self.chain_kit
     }
 
     /// Returns the taproot assets client.
@@ -680,33 +813,61 @@ pub async fn connect_from_memory_with_system_certs(
     Client::builder().address(address).macaroon_contents(macaroon).build().await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn do_connect(
     address: String,
-    _certs: Option<Certificate>,
+    certs: Option<Certificate>,
     macaroon: Zeroizing<String>,
     timeout: Option<Duration>,
+    connect_timeout: Option<Duration>,
+    tcp_keepalive: Option<Duration>,
+    http2_keep_alive_interval: Option<Duration>,
+    http2_keep_alive_timeout: Option<Duration>,
+    http2_keep_alive_while_idle: Option<bool>,
+    danger_accept_invalid_certs: bool,
 ) -> Result<Client> {
-    // Use custom TLS connector that handles LND's self-signed CA certificates
-    // This bypasses tonic's TLS checks entirely
-    let connector = LndTlsConnector::new();
+    let mut endpoint = Endpoint::from_shared(address.clone())?;
 
-    // Use http:// scheme to bypass tonic's TLS requirement check
-    // Our custom connector handles TLS at the connection level
-    let http_address = address.replace("https://", "http://");
+    if danger_accept_invalid_certs {
+        // BlockSpaces Patch B: opt-in TLS cert bypass for Voltage / LND self-signed cert quirks
+        let connector = LndTlsConnector::new();
+        // Use http scheme so the custom connector handles TLS
+        let http_address = address.replace("https://", "http://");
+        endpoint = Endpoint::from_shared(http_address)?;
+    } else {
+        // Standard secure path
+        let mut tls_config = ClientTlsConfig::new().with_enabled_roots();
+        if let Some(cert) = certs {
+            tls_config = tls_config.ca_certificate(cert);
+        }
+        endpoint = endpoint.tls_config(tls_config)?;
+    }
 
-    let mut endpoint = Endpoint::from_shared(http_address)?;
     if let Some(timeout) = timeout {
         endpoint = endpoint.timeout(timeout);
     }
-    // Enable HTTP/2 for gRPC with proper window sizes to avoid FRAME_SIZE_ERROR
-    endpoint = endpoint
-        .http2_keep_alive_interval(Duration::from_secs(30))
-        .http2_adaptive_window(true) // Automatically adjust window sizes
-        .initial_connection_window_size(1024 * 1024 * 4) // 4MB initial connection window
-        .initial_stream_window_size(1024 * 1024 * 2); // 2MB initial stream window
+    if let Some(connect_timeout) = connect_timeout {
+        endpoint = endpoint.connect_timeout(connect_timeout);
+    }
+    if let Some(tcp_keepalive) = tcp_keepalive {
+        endpoint = endpoint.tcp_keepalive(Some(tcp_keepalive));
+    }
+    if let Some(interval) = http2_keep_alive_interval {
+        endpoint = endpoint.http2_keep_alive_interval(interval);
+    }
+    if let Some(timeout) = http2_keep_alive_timeout {
+        endpoint = endpoint.keep_alive_timeout(timeout);
+    }
+    if let Some(enabled) = http2_keep_alive_while_idle {
+        endpoint = endpoint.keep_alive_while_idle(enabled);
+    }
 
-    // Connect using our custom TLS connector that accepts self-signed certs
-    let channel = endpoint.connect_with_connector(connector).await?;
+    let channel = if danger_accept_invalid_certs {
+        let connector = LndTlsConnector::new();
+        endpoint.connect_with_connector(connector).await?
+    } else {
+        endpoint.connect().await?
+    };
     let channel = InterceptedService::new(
         channel,
         MacaroonInterceptor {
@@ -766,6 +927,18 @@ async fn do_connect(
         ),
         #[cfg(feature = "staterpc")]
         state: lnrpc::state_client::StateClient::with_origin(channel.clone(), origin_uri.clone()),
+        #[cfg(feature = "walletunlockerrpc")]
+        wallet_unlocker: lnrpc::wallet_unlocker_client::WalletUnlockerClient::with_origin(channel.clone(), origin_uri.clone()),
+        #[cfg(feature = "chainrpc")]
+        chain_notifier: chainrpc::chain_notifier_client::ChainNotifierClient::with_origin(
+            channel.clone(),
+            origin_uri.clone(),
+        ),
+        #[cfg(feature = "chainrpc")]
+        chain_kit: chainrpc::chain_kit_client::ChainKitClient::with_origin(
+            channel.clone(),
+            origin_uri.clone(),
+        ),
         #[cfg(feature = "taprpc")]
         taproot_assets: taprpc::taproot_assets_client::TaprootAssetsClient::with_origin(
             channel.clone(),

@@ -11,6 +11,8 @@ fn main() -> std::io::Result<()> {
     println!("cargo:rerun-if-changed={}", proto_file.display());
 
     let protos = [
+        "chainrpc/chainkit.proto",
+        "chainrpc/chainnotifier.proto",
         "invoicesrpc/invoices.proto",
         "lightning.proto",
         "peersrpc/peers.proto",
@@ -49,15 +51,14 @@ fn main() -> std::io::Result<()> {
     tonic_prost_build::configure()
         .build_client(true)
         .build_server(false)
-        // WalletUnlocker fields
+        // WalletUnlocker / WatchOnly (BlockSpaces patch A)
         .type_attribute("GenSeedResponse", "#[derive(serde::Deserialize, serde::Serialize)]")
         .type_attribute("UnlockWalletRequest", "#[derive(serde::Deserialize, serde::Serialize)]")
         .type_attribute("UnlockWalletResponse", "#[derive(serde::Deserialize, serde::Serialize)]")
-        // Watch-only types
         .type_attribute("InitWalletRequest", "#[derive(serde::Deserialize, serde::Serialize)]")
         .type_attribute("WatchOnly", "#[derive(serde::Deserialize, serde::Serialize)]")
         .type_attribute("WatchOnlyAccount", "#[derive(serde::Deserialize, serde::Serialize)]")
-        // Channel backup types
+        // Additional useful serde derives from main
         .type_attribute("ChanBackupSnapshot", "#[derive(serde::Deserialize, serde::Serialize)]")
         .type_attribute("MultiChanBackup", "#[derive(serde::Deserialize, serde::Serialize)]")
         .type_attribute("ChannelBackups", "#[derive(serde::Deserialize, serde::Serialize)]")
