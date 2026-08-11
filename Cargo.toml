@@ -1,6 +1,6 @@
 [package]
 name = "voltage-tonic-lnd"
-version = "0.5.0"
+version = "0.5.0-blockspaces.1"
 edition = "2021"
 rust-version = "1.75.0"
 description = "An async library implementing LND RPC via tonic and prost. Forked from https://github.com/Kixunil/tonic_lnd"
@@ -28,7 +28,8 @@ routerrpc = ["lightningrpc"]
 invoicesrpc = ["lightningrpc"]
 staterpc = ["lightningrpc"]
 chainrpc = []
-lightning = ["lightningrpc", "walletrpc", "peersrpc", "versionrpc", "routerrpc", "invoicesrpc", "staterpc", "chainrpc"]
+walletunlockerrpc = []
+lightning = ["lightningrpc", "walletrpc", "peersrpc", "versionrpc", "routerrpc", "invoicesrpc", "staterpc", "chainrpc", "walletunlockerrpc"]
 taprpc = []
 assetwalletrpc = ["taprpc"]
 mintrpc = ["taprpc"]
@@ -56,6 +57,7 @@ tokio = { version = "1.50.0", features = ["fs"] }
 tokio-stream = { version = "0.1", features = ["net"], optional = true}
 tonic = { version = "0.14.6", features = ["transport"] }
 zeroize = "1.9.0"
+serde = { version = "1.0", features = ["derive"] }
 
 [build-dependencies]
 tonic-prost-build = "0.14.6"

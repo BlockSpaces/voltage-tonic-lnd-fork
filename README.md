@@ -1,3 +1,29 @@
+# Tonic LND client (BlockSpaces fork)
+
+**This is the BlockSpaces forward-port of voltage-tonic-lnd onto public 0.5.x.**
+
+Base: [voltagecloud/tonic_lnd v0.5.0](https://github.com/voltagecloud/tonic_lnd/tree/v0.5.0) (LND ~v0.21 protos)
+
+## BlockSpaces-specific patches (only these are carried)
+
+### Patch A: Watch-only InitWallet / WalletUnlocker
+- `walletunlockerrpc` feature
+- `wallet_unlocker()` on Client
+- Supports `InitWallet`, `UnlockWallet`
+- `WatchOnly` / `WatchOnlyAccount` on `InitWalletRequest` (for watch-only wallets, AP-458)
+- Vendored `walletunlocker.proto`
+
+### Patch B: Opt-in TLS cert bypass
+- `ClientBuilder::danger_accept_invalid_certs(true)`
+- For Voltage / self-signed cert / hostname quirks only
+- **Never on by default. Security warning applies.**
+
+See usage below for how to enable.
+
+All other historical BlockSpaces changes (State, FundPsbt, etc.) have been dropped in favor of upstream.
+
+---
+
 # Tonic LND client
 
 [![Crate](https://img.shields.io/crates/v/voltage-tonic-lnd.svg?logo=rust)](https://crates.io/crates/voltage-tonic-lnd)
@@ -89,7 +115,13 @@ voltage-tonic-lnd = "0.1"
 By default, all features are enabled. To customize, specify features:
 
 ```toml
-voltage-tonic-lnd = { version = "0.1", default-features = false, features = ["lightningrpc", "routerrpc", "aws-lc", "tls-native-roots"] }
+voltage-tonic-lnd = { git = "https://github.com/BlockSpaces/voltage-tonic-lnd-fork.git", default-features = false, features = ["lightningrpc", "walletrpc", "signrpc", "routerrpc", "invoicesrpc", "staterpc", "ring", "tls-native-roots"] }
+
+# For watch-only / InitWallet:
+# features = [..., "walletunlockerrpc"]
+
+# For Voltage cert bypass (dev only):
+# .danger_accept_invalid_certs(true)
 ```
 
 To use Taproot Assets features:

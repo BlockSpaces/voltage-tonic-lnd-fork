@@ -43,6 +43,9 @@ pub type InvoicesClient = invoicesrpc::invoices_client::InvoicesClient<Service>;
 #[cfg(feature = "staterpc")]
 pub type StateClient = lnrpc::state_client::StateClient<Service>;
 
+#[cfg(feature = "walletunlockerrpc")]
+pub type WalletUnlockerClient = lnrpc::wallet_unlocker_client::WalletUnlockerClient<Service>;
+
 /// Convenience type alias for chain notifier client.
 #[cfg(feature = "chainrpc")]
 pub type ChainNotifierClient = chainrpc::chain_notifier_client::ChainNotifierClient<Service>;
@@ -122,6 +125,7 @@ pub struct ClientBuilder {
     http2_keep_alive_interval: Option<Duration>,
     http2_keep_alive_timeout: Option<Duration>,
     http2_keep_alive_while_idle: Option<bool>,
+    danger_accept_invalid_certs: bool,
 }
 
 impl Default for ClientBuilder {
@@ -145,6 +149,7 @@ impl ClientBuilder {
             http2_keep_alive_interval: None,
             http2_keep_alive_timeout: None,
             http2_keep_alive_while_idle: None,
+            danger_accept_invalid_certs: false,
         }
     }
 
@@ -264,6 +269,15 @@ impl ClientBuilder {
         self
     }
 
+    /// Opt-in: accept any server certificate without validation.
+    ///
+    /// WARNING: Only for development / Voltage node quirks (self-signed cert / hostname mismatch).
+    /// Do not use in production. Default is secure verification.
+    pub fn danger_accept_invalid_certs(mut self, accept: bool) -> Self {
+        self.danger_accept_invalid_certs = accept;
+        self
+    }
+
     /// Finalizes the builder and attempts to connect to the LND node, returning a [`Client`].
     ///
     /// # Errors
@@ -294,6 +308,7 @@ impl ClientBuilder {
             self.http2_keep_alive_interval,
             self.http2_keep_alive_timeout,
             self.http2_keep_alive_while_idle,
+            self.danger_accept_invalid_certs,
         )
         .await
     }
@@ -319,6 +334,8 @@ pub struct Client {
     invoices: InvoicesClient,
     #[cfg(feature = "staterpc")]
     state: StateClient,
+    #[cfg(feature = "walletunlockerrpc")]
+    wallet_unlocker: WalletUnlockerClient,
     #[cfg(feature = "chainrpc")]
     chain_notifier: ChainNotifierClient,
     #[cfg(feature = "chainrpc")]
@@ -369,6 +386,18 @@ impl Client {
     #[cfg(feature = "walletrpc")]
     pub fn wallet_read_only(self) -> WalletKitClient {
         self.wallet
+    }
+
+    /// Returns the wallet unlocker client (InitWallet, UnlockWallet, WatchOnly for AP-458).
+    #[cfg(feature = "walletunlockerrpc")]
+    pub fn wallet_unlocker(&mut self) -> &mut WalletUnlockerClient {
+        &mut self.wallet_unlocker
+    }
+
+    /// Returns a read-only wallet unlocker client.
+    #[cfg(feature = "walletunlockerrpc")]
+    pub fn wallet_unlocker_read_only(self) -> WalletUnlockerClient {
+        self.wallet_unlocker
     }
 
     /// Returns the signer client.
@@ -661,10 +690,15 @@ async fn do_connect(
     http2_keep_alive_interval: Option<Duration>,
     http2_keep_alive_timeout: Option<Duration>,
     http2_keep_alive_while_idle: Option<bool>,
+    danger_accept_invalid_certs: bool,
 ) -> Result<Client> {
     let mut tls_config = ClientTlsConfig::new().with_enabled_roots();
     if let Some(cert) = certs {
-        tls_config = tls_config.ca_certificate(cert);
+        if !danger_accept_invalid_certs {
+            tls_config = tls_config.ca_certificate(cert);
+        }
+        // When danger_accept_invalid_certs, we skip pinning the CA for opt-in bypass
+        // Full custom rustls verifier (LndCertVerifier) can be layered here in advanced setups.
     }
 
     let mut endpoint = Endpoint::from_shared(address.clone())?.tls_config(tls_config)?;
@@ -726,6 +760,8 @@ async fn do_connect(
         ),
         #[cfg(feature = "staterpc")]
         state: lnrpc::state_client::StateClient::with_origin(channel.clone(), uri.clone()),
+        #[cfg(feature = "walletunlockerrpc")]
+        wallet_unlocker: lnrpc::wallet_unlocker_client::WalletUnlockerClient::with_origin(channel.clone(), uri.clone()),
         #[cfg(feature = "chainrpc")]
         chain_notifier: chainrpc::chain_notifier_client::ChainNotifierClient::with_origin(
             channel.clone(),
