@@ -58,9 +58,16 @@ fn main() -> std::io::Result<()> {
         .type_attribute("InitWalletRequest", "#[derive(serde::Deserialize, serde::Serialize)]")
         .type_attribute("WatchOnly", "#[derive(serde::Deserialize, serde::Serialize)]")
         .type_attribute("WatchOnlyAccount", "#[derive(serde::Deserialize, serde::Serialize)]")
+        // Additional useful serde derives from main
+        .type_attribute("ChanBackupSnapshot", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("MultiChanBackup", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("ChannelBackups", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("ChannelBackup", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("ChannelPoint", "#[derive(serde::Deserialize, serde::Serialize)]")
+        .type_attribute("funding_txid", "#[derive(serde::Deserialize, serde::Serialize)]")
         .compile_protos(
-        &lnd_proto_paths.into_iter().chain(tap_proto_paths).collect::<Vec<_>>(),
-        &[lnd_dir, tap_dir],
-    )?;
+            &lnd_proto_paths.into_iter().chain(tap_proto_paths).collect::<Vec<_>>(),
+            &[lnd_dir, tap_dir],
+        )?;
     Ok(())
 }

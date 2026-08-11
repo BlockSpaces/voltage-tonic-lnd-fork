@@ -6,6 +6,8 @@ pub enum Error {
     Filesystem(#[from] std::io::Error),
     #[error("Tonic error: {0}")]
     Tonic(#[from] tonic::transport::Error),
+    #[error("Tonic status error: {0}")]
+    TonicStatus(#[from] tonic::Status),
     #[error("Invalid address: {0}")]
     InvalidAddress(#[from] http::uri::InvalidUri),
     #[error("Missing address")]

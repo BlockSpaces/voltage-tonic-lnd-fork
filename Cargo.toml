@@ -22,6 +22,7 @@ sign-tag = true
 lightningrpc = []
 signrpc = []
 walletrpc = ["signrpc"]
+walletunlockerrpc = []
 peersrpc = []
 versionrpc = []
 routerrpc = ["lightningrpc"]
@@ -59,6 +60,14 @@ tonic = { version = "0.14.6", features = ["transport"] }
 zeroize = "1.9.0"
 serde = { version = "1.0", features = ["derive"] }
 
+# For opt-in TLS cert bypass (BlockSpaces Patch B) - needed for LND self-signed certs / Voltage quirks
+# See: https://github.com/lightningnetwork/lnd/issues/5450
+rustls = "0.23"
+rustls-pki-types = "1.0"
+tokio-rustls = "0.26"
+hyper-util = { version = "0.1", features = ["client-legacy", "http2", "tokio"] }
+tower = "0.5"
+
 [build-dependencies]
 tonic-prost-build = "0.14.6"
 
@@ -94,3 +103,8 @@ required-features = ["invoicesrpc"]
 name = "intercept_htlcs"
 path = "examples/intercept_htlcs.rs"
 required-features = ["routerrpc", "tokio-stream"]
+
+[[example]]
+name = "unlock"
+path = "examples/unlock.rs"
+required-features = ["walletunlockerrpc"]

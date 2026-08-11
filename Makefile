@@ -10,7 +10,7 @@ VENDOR_DIR := vendor
 
 # LND Proto Configuration
 LND_PROTO_DIRS := invoicesrpc peersrpc routerrpc signrpc verrpc walletrpc
-LND_ROOT_PROTOS := lightning.proto stateservice.proto
+LND_ROOT_PROTOS := lightning.proto stateservice.proto walletunlocker.proto
 LND_PROTO_NAMES := invoicesrpc/invoices.proto peersrpc/peers.proto routerrpc/router.proto signrpc/signer.proto verrpc/verrpc.proto walletrpc/walletkit.proto
 
 # Taproot Assets Proto Configuration

@@ -39,6 +39,7 @@ Review it before using with mainnet funds!**
 This crate supports the following LND RPC APIs (from LND [v0.21.1-beta](https://github.com/lightningnetwork/lnd/tree/v0.21.1-beta)):
 - [Lightning](https://lightning.engineering/api-docs/category/lightning-service)
 - [WalletKit](https://lightning.engineering/api-docs/category/walletkit-service)
+- [WalletUnlocker](https://lightning.engineering/api-docs/category/walletunlocker-service) (wallet initialization and unlocking, including watch-only support)
 - [Signer](https://lightning.engineering/api-docs/category/signer-service)
 - [Peer](https://lightning.engineering/api-docs/category/peers-service)
 - [Router](https://lightning.engineering/api-docs/category/router-service)
@@ -67,6 +68,7 @@ Each RPC API is behind a Cargo feature flag. All features are enabled by default
 **LND Features:**
 - `lightningrpc` (core Lightning API)
 - `walletrpc` (WalletKit, depends on `signrpc`)
+- `walletunlockerrpc` (WalletUnlocker - wallet initialization, unlocking, and watch-only support)
 - `signrpc` (Signer)
 - `peersrpc` (Peers)
 - `routerrpc` (Router)
