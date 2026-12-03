@@ -79,10 +79,14 @@ impl ServerCertVerifier for LndCertVerifier {
 #[derive(Clone)]
 struct LndTlsConnector {
     tls_connector: TlsConnector,
+    /// When tunneling (e.g. localhost:18012 → QC RSN), dial this address instead of the URI host.
+    tcp_target: Option<String>,
+    /// TLS SNI / server name (defaults to URI host when unset).
+    tls_server_name: Option<String>,
 }
 
 impl LndTlsConnector {
-    fn new() -> Self {
+    fn new(tcp_target: Option<String>, tls_server_name: Option<String>) -> Self {
         // Install default crypto provider (required for rustls 0.23+)
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
@@ -96,6 +100,8 @@ impl LndTlsConnector {
 
         Self {
             tls_connector: TlsConnector::from(Arc::new(rustls_config)),
+            tcp_target,
+            tls_server_name,
         }
     }
 }
@@ -111,19 +117,23 @@ impl TowerService<Uri> for LndTlsConnector {
     }
 
     fn call(&mut self, uri: Uri) -> Self::Future {
-        let connector = self.tls_connector.clone();
+        let this = self.clone();
 
         Box::pin(async move {
             let host = uri.host().ok_or("missing host")?;
             let port = uri.port_u16().unwrap_or(10009);
-            let addr = format!("{}:{}", host, port);
+            let addr = this
+                .tcp_target
+                .clone()
+                .unwrap_or_else(|| format!("{}:{}", host, port));
 
             // Connect TCP
             let tcp = TcpStream::connect(&addr).await?;
 
             // Wrap with TLS using our custom verifier (accepts self-signed certs)
-            let server_name = ServerName::try_from(host.to_string())?;
-            let tls = connector.connect(server_name, tcp).await?;
+            let sni = this.tls_server_name.as_deref().unwrap_or(host);
+            let server_name = ServerName::try_from(sni.to_string())?;
+            let tls = this.tls_connector.connect(server_name, tcp).await?;
 
             Ok(TokioIo::new(tls))
         })
@@ -234,6 +244,8 @@ pub struct ClientBuilder {
     cert_path: Option<PathBuf>,
     cert_contents: Option<String>,
     timeout: Option<Duration>,
+    /// gRPC :authority / origin host when TCP tunneling (e.g. bank gateway → QC RSN).
+    grpc_authority: Option<String>,
 }
 
 impl Default for ClientBuilder {
@@ -252,6 +264,7 @@ impl ClientBuilder {
             cert_path: None,
             cert_contents: None,
             timeout: None,
+            grpc_authority: None,
         }
     }
 
@@ -319,6 +332,15 @@ impl ClientBuilder {
         self
     }
 
+    /// Sets the gRPC authority (HTTP/2 `:authority` / tonic origin) for RPC calls.
+    ///
+    /// Use when the TCP target differs from the upstream LND hostname — e.g. ARCC connects
+    /// to `https://localhost:18012` through a bank gateway that forwards to a remote RSN.
+    pub fn grpc_authority(mut self, authority: impl ToString) -> Self {
+        self.grpc_authority = Some(authority.to_string());
+        self
+    }
+
     /// Finalizes the builder and attempts to connect to the LND node, returning a [`Client`].
     ///
     /// # Errors
@@ -339,7 +361,14 @@ impl ClientBuilder {
             self.cert_contents.map(|contents| contents.as_bytes().to_vec())
         };
 
-        do_connect(address, cert.map(Certificate::from_pem), macaroon, self.timeout).await
+        do_connect(
+            address,
+            cert.map(Certificate::from_pem),
+            macaroon,
+            self.timeout,
+            self.grpc_authority,
+        )
+        .await
     }
 }
 /// The client returned by `connect` function
@@ -685,14 +714,31 @@ async fn do_connect(
     _certs: Option<Certificate>,
     macaroon: Zeroizing<String>,
     timeout: Option<Duration>,
+    grpc_authority: Option<String>,
 ) -> Result<Client> {
+    let uri = Uri::from_str(address.as_str())?;
+    let dial_host = uri.host().ok_or(Error::MissingAddress)?.to_string();
+    let dial_port = uri.port_u16().unwrap_or(10009);
+    let tcp_target = format!("{}:{}", dial_host, dial_port);
+
+    // When grpc_authority is set, HTTP/2 :authority uses upstream host; TCP still dials bank gateway.
+    let authority_for_origin = grpc_authority.clone();
+    let (http_address, connector) = if let Some(authority) = grpc_authority {
+        let http_address = format!("http://{}:{}", authority, dial_port);
+        (
+            http_address,
+            LndTlsConnector::new(
+                Some(tcp_target),
+                Some(dial_host),
+            ),
+        )
+    } else {
+        let http_address = address.replace("https://", "http://");
+        (http_address, LndTlsConnector::new(None, None))
+    };
+
     // Use custom TLS connector that handles LND's self-signed CA certificates
     // This bypasses tonic's TLS checks entirely
-    let connector = LndTlsConnector::new();
-
-    // Use http:// scheme to bypass tonic's TLS requirement check
-    // Our custom connector handles TLS at the connection level
-    let http_address = address.replace("https://", "http://");
 
     let mut endpoint = Endpoint::from_shared(http_address)?;
     if let Some(timeout) = timeout {
@@ -718,7 +764,11 @@ async fn do_connect(
 
     // Extract the domain from the address for the origin header
     // This fixes the gRPC compression flag issue when connecting to LND nodes
-    let origin_uri = if let Some(host) = uri.host() {
+    let origin_uri = if let Some(authority) = authority_for_origin {
+        let origin_str = format!("https://{}", authority);
+        println!("DEBUG: Setting origin to (grpc_authority): {}", origin_str);
+        origin_str.parse::<Uri>().unwrap_or(uri.clone())
+    } else if let Some(host) = uri.host() {
         // Use the domain part only (without port) for the origin
         let origin_str = format!("https://{}", host);
         println!("DEBUG: Setting origin to: {}", origin_str);
